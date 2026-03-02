@@ -265,7 +265,13 @@ func (a *App) startAgent(ctx context.Context, cancel context.CancelFunc, input m
 	}
 
 	if output.Result != "" {
-		if err := a.bot.SendMessage(input.ChatID, output.Result); err != nil {
+		var err error
+		if input.MessageID != 0 {
+			err = a.bot.SendReply(input.ChatID, input.MessageID, output.Result)
+		} else {
+			err = a.bot.SendMessage(input.ChatID, output.Result)
+		}
+		if err != nil {
 			log.Printf("error sending message to chat %d: %v", input.ChatID, err)
 		}
 	}

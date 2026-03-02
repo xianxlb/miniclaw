@@ -276,10 +276,28 @@ func (tb *TelegramBot) SendReply(chatID int64, replyToMessageID int64, text stri
 	if text == "" {
 		return nil
 	}
-	_, err := tb.bot.SendMessage(chatID, text, &gotgbot.SendMessageOpts{
-		ReplyParameters: &gotgbot.ReplyParameters{MessageId: replyToMessageID},
-	})
-	return err
+
+	chunks := splitMessage(text)
+	log.Printf("[send] chat=%d reply_to=%d chunks=%d len=%d", chatID, replyToMessageID, len(chunks), len(text))
+	for i, chunk := range chunks {
+		opts := &gotgbot.SendMessageOpts{ParseMode: "HTML"}
+		if i == 0 && replyToMessageID != 0 {
+			opts.ReplyParameters = &gotgbot.ReplyParameters{MessageId: replyToMessageID}
+		}
+		_, err := tb.bot.SendMessage(chatID, chunk, opts)
+		if err != nil {
+			log.Printf("[send] chat=%d HTML parse failed, retrying plain", chatID)
+			plainOpts := &gotgbot.SendMessageOpts{}
+			if i == 0 && replyToMessageID != 0 {
+				plainOpts.ReplyParameters = &gotgbot.ReplyParameters{MessageId: replyToMessageID}
+			}
+			_, err = tb.bot.SendMessage(chatID, chunk, plainOpts)
+			if err != nil {
+				return fmt.Errorf("sending reply: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 func (tb *TelegramBot) SendMessage(chatID int64, text string) error {
