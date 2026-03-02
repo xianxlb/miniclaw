@@ -131,6 +131,7 @@ func (a *App) onMessage(msg models.Message) {
 			ReplyToContent:  msg.ReplyToContent,
 			ReplyToFilePath: msg.ReplyToFilePath,
 			GroupContext:    groupContext,
+			Model:          "claude-haiku-4-5-20251001",
 		}
 		go a.runQueued(input)
 		return

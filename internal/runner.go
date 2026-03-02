@@ -72,12 +72,16 @@ func (r *AgentRunner) Run(ctx context.Context, input models.AgentInput, onToolUs
 		"--dangerously-skip-permissions",
 	}
 
+	if input.Model != "" {
+		args = append(args, "--model", input.Model)
+	}
+
 	sessionID := r.sessions.Get(input.ChatID)
 	if sessionID != "" {
-		log.Printf("[agent] chat=%d resuming session=%s", input.ChatID, sessionID)
+		log.Printf("[agent] chat=%d resuming session=%s model=%q", input.ChatID, sessionID, input.Model)
 		args = append(args, "--resume", sessionID)
 	} else {
-		log.Printf("[agent] chat=%d starting new session", input.ChatID)
+		log.Printf("[agent] chat=%d starting new session model=%q", input.ChatID, input.Model)
 	}
 
 	cmd := exec.CommandContext(ctx, "claude", args...)
