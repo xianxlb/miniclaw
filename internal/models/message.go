@@ -11,4 +11,5 @@ type Message struct {
 	ReplyToSender   string
 	ReplyToContent  string
 	ReplyToFilePath string
+	Mentioned       bool // true if the bot was @mentioned or replied to in a group chat
 }

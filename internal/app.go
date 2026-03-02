@@ -2,8 +2,10 @@ package internal
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,12 +20,21 @@ type chatState struct {
 	cancel atomic.Pointer[context.CancelFunc]
 }
 
+// groupMessageBuffer accumulates untagged group chat messages for context.
+type groupMessageBuffer struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+const maxGroupBufferSize = 50
+
 type App struct {
-	config      Config
-	bot         *TelegramBot
-	agentRunner *AgentRunner
-	scheduler   *Scheduler
-	chats       sync.Map // map[int64]*chatState
+	config       Config
+	bot          *TelegramBot
+	agentRunner  *AgentRunner
+	scheduler    *Scheduler
+	chats        sync.Map // map[int64]*chatState
+	groupBuffers sync.Map // map[int64]*groupMessageBuffer
 }
 
 func NewApp(cfg Config) *App {
@@ -70,12 +81,62 @@ func (a *App) getChatState(chatID int64) *chatState {
 	return val.(*chatState)
 }
 
+func (a *App) getGroupBuffer(chatID int64) *groupMessageBuffer {
+	val, _ := a.groupBuffers.LoadOrStore(chatID, &groupMessageBuffer{})
+	return val.(*groupMessageBuffer)
+}
+
 func (a *App) onMessage(msg models.Message) {
 	if !a.isAllowed(msg.ChatID) {
 		log.Printf("message from unauthorised chat %d, ignoring", msg.ChatID)
 		return
 	}
 
+	// Group chat: buffer untagged messages; only invoke agent when mentioned.
+	if msg.ChatID < 0 {
+		buf := a.getGroupBuffer(msg.ChatID)
+		if !msg.Mentioned {
+			entry := fmt.Sprintf("%s: %s", msg.Sender, msg.Content)
+			if msg.Content == "" && msg.FilePath != "" {
+				entry = fmt.Sprintf("%s: <sent a file>", msg.Sender)
+			}
+			buf.mu.Lock()
+			buf.messages = append(buf.messages, entry)
+			if len(buf.messages) > maxGroupBufferSize {
+				buf.messages = buf.messages[len(buf.messages)-maxGroupBufferSize:]
+			}
+			buf.mu.Unlock()
+			log.Printf("[group] chat=%d buffered message from %q (buffer size: %d)", msg.ChatID, msg.Sender, len(buf.messages))
+			return
+		}
+
+		// React immediately to acknowledge the mention.
+		a.bot.ReactToMessage(msg.ChatID, msg.MessageID, "👀")
+
+		// Bot was mentioned — drain buffer as context then run agent.
+		buf.mu.Lock()
+		var groupContext string
+		if len(buf.messages) > 0 {
+			groupContext = strings.Join(buf.messages, "\n")
+			buf.messages = nil
+		}
+		buf.mu.Unlock()
+
+		input := models.AgentInput{
+			ChatID:          msg.ChatID,
+			MessageID:       msg.MessageID,
+			Prompt:          msg.Content,
+			FilePath:        msg.FilePath,
+			ReplyToSender:   msg.ReplyToSender,
+			ReplyToContent:  msg.ReplyToContent,
+			ReplyToFilePath: msg.ReplyToFilePath,
+			GroupContext:    groupContext,
+		}
+		go a.runQueued(input)
+		return
+	}
+
+	// Private chat: run agent directly.
 	input := models.AgentInput{
 		ChatID:          msg.ChatID,
 		MessageID:       msg.MessageID,

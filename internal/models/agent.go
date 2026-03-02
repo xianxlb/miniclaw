@@ -8,6 +8,7 @@ type AgentInput struct {
 	ReplyToSender   string // who sent the message being replied to (empty if not a reply)
 	ReplyToContent  string // content of the message being replied to (empty if not a reply)
 	ReplyToFilePath string // local path to replied-to message's attachment, if any
+	GroupContext    string // buffered group chat messages preceding the mention, if any
 }
 
 type AgentOutput struct {

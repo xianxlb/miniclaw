@@ -222,6 +222,10 @@ func codeTag(s string) string {
 func (r *AgentRunner) buildPrompt(input models.AgentInput) string {
 	var parts []string
 
+	if input.GroupContext != "" {
+		parts = append(parts, "[Recent group chat messages for context:]\n"+input.GroupContext)
+	}
+
 	if input.ReplyToContent != "" {
 		parts = append(parts, fmt.Sprintf("[Replying to %s: %s]", input.ReplyToSender, input.ReplyToContent))
 	}

@@ -32,6 +32,10 @@ When you learn something meaningful about the user during a conversation — per
 - Never use the AskUserQuestion tool — it doesn't work in Telegram. Instead, ask questions directly in your text response.
 - When you receive a voice or audio file (e.g. .ogg, .oga, .mp3, .wav), read the transcription instructions at ../.claude/skills/transcribe/SKILL.md and follow them
 
+## Group Chat Behaviour
+
+In group chats, you only respond when @mentioned or when someone replies to one of your messages. When triggered, your prompt may begin with a `[Recent group chat messages for context:]` block — these are the messages that happened before you were tagged. Read them to understand the conversation flow, but only respond to the message that tagged you.
+
 ## Long-Running Processes
 
 When you need to run a process that stays alive indefinitely (dev servers, watchers, etc.), use tmux so the CLI session can exit and miniclaw can respond to the user.

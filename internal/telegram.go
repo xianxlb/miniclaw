@@ -20,12 +20,13 @@ import (
 const maxMessageLength = 4096
 
 type TelegramBot struct {
-	bot       *gotgbot.Bot
-	updater   *ext.Updater
-	fileDir   string
-	onMessage func(msg models.Message)
-	onCancel  func(chatID int64)
-	onRestart func(chatID int64)
+	bot         *gotgbot.Bot
+	botUsername string
+	updater     *ext.Updater
+	fileDir     string
+	onMessage   func(msg models.Message)
+	onCancel    func(chatID int64)
+	onRestart   func(chatID int64)
 }
 
 func NewTelegramBot(token string, fileDir string, onMessage func(msg models.Message)) (*TelegramBot, error) {
@@ -35,9 +36,10 @@ func NewTelegramBot(token string, fileDir string, onMessage func(msg models.Mess
 	}
 
 	tb := &TelegramBot{
-		bot:       b,
-		fileDir:   fileDir,
-		onMessage: onMessage,
+		bot:         b,
+		botUsername: b.Username,
+		fileDir:     fileDir,
+		onMessage:   onMessage,
 	}
 
 	dispatcher := ext.NewDispatcher(&ext.DispatcherOpts{
@@ -93,6 +95,10 @@ func (tb *TelegramBot) handleRestart(_ *gotgbot.Bot, ctx *ext.Context) error {
 }
 
 func (tb *TelegramBot) handleMessage(_ *gotgbot.Bot, ctx *ext.Context) error {
+	// Ignore messages sent by the bot itself.
+	if ctx.EffectiveMessage.From != nil && ctx.EffectiveMessage.From.Id == tb.bot.Id {
+		return nil
+	}
 	msg := tb.parseMessage(ctx.EffectiveMessage)
 	if msg.Content == "" && msg.FilePath == "" {
 		return nil
@@ -136,6 +142,16 @@ func (tb *TelegramBot) parseMessage(msg *gotgbot.Message) models.Message {
 			} else {
 				m.ReplyToFilePath = path
 			}
+		}
+	}
+
+	// In group chats, detect whether the bot was @mentioned or a message was replied to it.
+	if msg.Chat.Type != "private" {
+		if strings.Contains(strings.ToLower(msg.GetText()), "@"+strings.ToLower(tb.botUsername)) {
+			m.Mentioned = true
+		}
+		if !m.Mentioned && msg.ReplyToMessage != nil && msg.ReplyToMessage.From != nil && msg.ReplyToMessage.From.Id == tb.bot.Id {
+			m.Mentioned = true
 		}
 	}
 
@@ -214,6 +230,18 @@ func (tb *TelegramBot) downloadFile(fileID, fileName, dstDir string) (string, er
 	}
 
 	return dstPath, nil
+}
+
+// ReactToMessage sends an emoji reaction to a message. Best-effort; logs errors.
+func (tb *TelegramBot) ReactToMessage(chatID, messageID int64, emoji string) {
+	_, err := tb.bot.SetMessageReaction(chatID, messageID, &gotgbot.SetMessageReactionOpts{
+		Reaction: []gotgbot.ReactionType{
+			gotgbot.ReactionTypeEmoji{Emoji: emoji},
+		},
+	})
+	if err != nil {
+		log.Printf("[react] chat=%d msg=%d failed: %v", chatID, messageID, err)
+	}
 }
 
 func (tb *TelegramBot) SendTyping(chatID int64) {
